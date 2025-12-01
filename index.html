@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Audio Pass-Through</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --danger: #dc2626;
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: var(--card);
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+
+        h1 { margin-top: 0; font-size: 1.5rem; }
+        
+        .warning {
+            background-color: rgba(220, 38, 38, 0.2);
+            color: #fca5a5;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            font-size: 0.9rem;
+            margin-bottom: 1.5rem;
+            border: 1px solid var(--danger);
+        }
+
+        canvas {
+            width: 100%;
+            height: 100px;
+            background: #000;
+            border-radius: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-bottom: 1rem;
+        }
+
+        button {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 0.5rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        #startBtn { background-color: var(--primary); color: white; }
+        #stopBtn { background-color: var(--danger); color: white; }
+
+        .volume-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        input[type=range] { width: 100%; cursor: pointer; }
+
+        .status { margin-top: 1rem; font-size: 0.85rem; color: #94a3b8; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Mic Monitor</h1>
+        
+        <div class="warning">
+            ⚠️ <b>HEADPHONES REQUIRED</b><br>
+            Connect earbuds before starting to avoid loud screeching feedback noise!
+        </div>
+
+        <canvas id="visualizer"></canvas>
+
+        <div class="controls">
+            <button id="startBtn">Start Listening</button>
+            <button id="stopBtn" disabled>Stop</button>
+        </div>
+
+        <div class="volume-control">
+            <span>Volume:</span>
+            <input type="range" id="volumeSlider" min="0" max="3" step="0.1" value="1">
+        </div>
+
+        <p class="status" id="statusText">Ready to connect...</p>
+    </div>
+
+    <script>
+        let audioContext;
+        let mediaStreamSource;
+        let gainNode;
+        let analyser;
+        let dataArray;
+        let animationId;
+        let isRunning = false;
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const statusText = document.getElementById('statusText');
+        const canvas = document.getElementById('visualizer');
+        const canvasCtx = canvas.getContext('2d');
+        const volumeSlider = document.getElementById('volumeSlider');
+
+        // Setup Visualizer Canvas
+        canvas.width = canvas.offsetWidth;
+        canvas.height = canvas.offsetHeight;
+
+        startBtn.addEventListener('click', async () => {
+            try {
+                // Initialize Audio Context
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioContext = new AudioContext({ latencyHint: 'interactive' });
+
+                // Get Microphone Stream
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: false,
+                        noiseSuppression: false, // Set to true if you want less background noise
+                        autoGainControl: false,
+                        latency: 0.01
+                    }
+                });
+
+                // Create Audio Nodes
+                mediaStreamSource = audioContext.createMediaStreamSource(stream);
+                gainNode = audioContext.createGain();
+                analyser = audioContext.createAnalyser();
+
+                // Configure Analyser (for the visualizer)
+                analyser.fftSize = 256;
+                const bufferLength = analyser.frequencyBinCount;
+                dataArray = new Uint8Array(bufferLength);
+
+                // Set Initial Volume
+                gainNode.gain.value = volumeSlider.value;
+
+                // CONNECT THE PIPELINE: Mic -> Gain -> Analyser -> Speakers
+                mediaStreamSource.connect(gainNode);
+                gainNode.connect(analyser);
+                analyser.connect(audioContext.destination);
+
+                // Update UI
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                statusText.innerText = "🔴 Live Monitoring Active";
+                statusText.style.color = "#4ade80";
+                isRunning = true;
+
+                // Start Visualizer Loop
+                drawVisualizer();
+
+            } catch (err) {
+                console.error(err);
+                statusText.innerText = "Error: " + err.message;
+                alert("Microphone access denied or not supported. Ensure you are using HTTPS.");
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+            cancelAnimationFrame(animationId);
+            
+            // Clear canvas
+            canvasCtx.fillStyle = '#000';
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            statusText.innerText = "Stopped";
+            statusText.style.color = "#94a3b8";
+            isRunning = false;
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            if (gainNode) {
+                gainNode.gain.value = e.target.value;
+            }
+        });
+
+        function drawVisualizer() {
+            if (!isRunning) return;
+
+            animationId = requestAnimationFrame(drawVisualizer);
+
+            analyser.getByteFrequencyData(dataArray);
+
+            canvasCtx.fillStyle = '#000';
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const barWidth = (canvas.width / dataArray.length) * 2.5;
+            let barHeight;
+            let x = 0;
+
+            for (let i = 0; i < dataArray.length; i++) {
+                barHeight = dataArray[i] / 2;
+
+                // Color based on height (blue to red)
+                const r = barHeight + (25 * (i/dataArray.length));
+                const g = 250 * (i/dataArray.length);
+                const b = 50;
+
+                canvasCtx.fillStyle = `rgb(${r},${g},${b})`;
+                canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+
+                x += barWidth + 1;
+            }
+        }
+    </script>
+</body>
+</html>
