@@ -240,7 +240,7 @@
 </body>
 </html> -->
 
-<!DOCTYPE html>
+<!-- <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -459,6 +459,99 @@
                 x += barWidth + 1;
             }
         }
+    </script>
+</body>
+</html> -->
+-----------------------------------------------
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clean Mic Monitor</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            background-color: #111;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            cursor: pointer;
+            border-radius: 8px;
+            border: none;
+            margin: 10px;
+        }
+        #startBtn { background-color: #2563eb; color: white; }
+        #stopBtn { background-color: #dc2626; color: white; opacity: 0.5; }
+        .status { margin-top: 20px; color: #888; }
+    </style>
+</head>
+<body>
+
+    <h1>Clean Audio Monitor</h1>
+    <p><i>Make sure volume is not at 100% to prevent echo.</i></p>
+
+    <button id="startBtn">Start Listening (Noise Filter ON)</button>
+    <button id="stopBtn" disabled>Stop</button>
+
+    <div class="status" id="statusText">Ready</div>
+
+    <script>
+        let audioContext;
+        let stream;
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const statusText = document.getElementById('statusText');
+
+        startBtn.addEventListener('click', async () => {
+            try {
+                // 1. Setup Audio Context
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+                // 2. ENABLE FILTERS here to stop noise and echo
+                stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,  // STOPS ECHO
+                        noiseSuppression: true,  // STOPS HISSING NOISE
+                        autoGainControl: true,   // KEEPS VOLUME STEADY
+                    }
+                });
+
+                // 3. Connect Mic to Output
+                const source = audioContext.createMediaStreamSource(stream);
+                source.connect(audioContext.destination);
+
+                // UI Updates
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                stopBtn.style.opacity = "1";
+                statusText.innerText = "Active: Noise Cancellation is ON";
+                statusText.style.color = "#4ade80";
+
+            } catch (err) {
+                alert("Error: " + err.message);
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (audioContext) audioContext.close();
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            statusText.innerText = "Stopped";
+            statusText.style.color = "#888";
+        });
     </script>
 </body>
 </html>
